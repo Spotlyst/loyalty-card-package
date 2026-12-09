@@ -299,9 +299,13 @@ function readRecentFontKeys(): string[] {
   }
 }
 
+// Uploaded fonts are remembered by one of their files: the family's group id changes when more
+// weights of it are uploaded, the file id doesn't.
+const recentFontKey = (target: FontPickTarget) => (target.kind === "uploaded" && target.group.fonts[0]?.id ? `uploaded:${target.group.fonts[0].id}` : fontPickKey(target));
+
 /** Called when a font is picked (never on hover): it goes to the top of "Recently used". */
 export function rememberRecentFont(target: FontPickTarget) {
-  const key = fontPickKey(target);
+  const key = recentFontKey(target);
   try {
     window.localStorage.setItem(RECENT_FONTS_STORAGE_KEY, JSON.stringify([key, ...readRecentFontKeys().filter((item) => item !== key)].slice(0, RECENT_FONTS_KEPT)));
   } catch {
@@ -314,10 +318,11 @@ function resolveRecentFonts(keys: string[], groups: UploadedFontGroup[]): FontPi
   for (const key of keys) {
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     const font = kind === "catalog" ? loyaltyCardFontCatalog.find((item) => item.key === id) : undefined;
-    const group = kind === "uploaded" ? groups.find((item) => item.id === id) : undefined;
-    // Fonts that no longer exist (a deleted upload) are left out.
-    if (font) targets.push({ kind: "catalog", font });
-    else if (group) targets.push({ kind: "uploaded", group });
+    // A file id (or, from before, a group id).
+    const group = kind === "uploaded" ? groups.find((item) => item.fonts.some((file) => file.id === id)) || groups.find((item) => item.id === id) : undefined;
+    // Fonts that no longer exist (a deleted upload) are left out, and each font shows once.
+    const target: FontPickTarget | null = font ? { kind: "catalog", font } : group ? { kind: "uploaded", group } : null;
+    if (target && !targets.some((item) => fontPickKey(item) === fontPickKey(target))) targets.push(target);
     if (targets.length === RECENT_FONTS_SHOWN) break;
   }
   return targets;
@@ -440,6 +445,12 @@ export function FontPickerPanel({ element, groups, onPick, onPreview, onClose }:
       event.preventDefault();
       focusRow(-1);
     }
+    // On a font row, a chip or Back, the arrows, Delete and Backspace belong to the panel: the editor
+    // would otherwise move or delete the text on the canvas.
+    if (!fromSearch && (event.key.startsWith("Arrow") || event.key === "Delete" || event.key === "Backspace")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
   const [category, setCategory] = useState<"all" | "uploaded" | (typeof FONT_CATEGORIES)[number]>("all");
   const normalizedQuery = query.trim().toLowerCase();
@@ -456,8 +467,8 @@ export function FontPickerPanel({ element, groups, onPick, onPreview, onClose }:
   // Only on the full list: a search or a kind filter shows just its matches.
   const recentFonts = !normalizedQuery && category === "all" ? resolveRecentFonts(recentKeys, groups) : [];
   const renderRow = (target: FontPickTarget, keyPrefix = "") => target.kind === "catalog"
-    ? <CatalogFontRow key={`${keyPrefix}${target.font.key}`} font={target.font} active={isCatalogActive(target.font)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />
-    : <UploadedFontRow key={`${keyPrefix}${target.group.id}`} group={target.group} active={isUploadedActive(target.group)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />;
+    ? <CatalogFontRow key={`${keyPrefix}${fontPickKey(target)}`} font={target.font} active={isCatalogActive(target.font)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />
+    : <UploadedFontRow key={`${keyPrefix}${fontPickKey(target)}`} group={target.group} active={isUploadedActive(target.group)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />;
 
   return (
     <div className="lce-font-picker" onKeyDown={handleKeyDown}>
@@ -470,11 +481,17 @@ export function FontPickerPanel({ element, groups, onPick, onPreview, onClose }:
       </div>
       <label className="lce-search">
         <Icon icon={Search01Icon} size={16} />
-        <input autoFocus value={query} placeholder="Search fonts" aria-label="Search fonts" onChange={(event) => setQuery(event.target.value)} />
+        <input autoFocus value={query} placeholder="Search fonts" aria-label="Search fonts" onChange={(event) => {
+          setQuery(event.target.value);
+          endPreview();
+        }} />
       </label>
       <div className="lce-chip-row lce-chip-row--scroll" role="radiogroup" aria-label="Font kind">
         {(["all", ...(groups.length ? ["uploaded" as const] : []), ...FONT_CATEGORIES] as const).map((item) => (
-          <button key={item} type="button" role="radio" aria-checked={category === item} className={cx("lce-filter-chip", category === item && "lce-filter-chip--active")} onClick={() => setCategory(item)}>
+          <button key={item} type="button" role="radio" aria-checked={category === item} className={cx("lce-filter-chip", category === item && "lce-filter-chip--active")} onClick={() => {
+            setCategory(item);
+            endPreview();
+          }}>
             {item === "all" ? "All" : item === "uploaded" ? "Uploaded" : getLoyaltyCardFontCategoryLabel(item)}
           </button>
         ))}
