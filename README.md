@@ -206,6 +206,10 @@ A stamp group is an empty and a filled stamp image uploaded and applied together
   - `access` is `{ visibility: "everyone" | "venues", venues: [{ id, name }] }`.
   - A group with `visibility: "venues"` and a `venues` list shows "Private · N venues".
   - Venue editors get no `venues` list, so they see no chip.
+- **Private stamps in a preset:** with `showPresetDetails`, a card that uses images from a `visibility: "venues"` group gets a warning, because any venue that picks the preset gets those images.
+  - The top bar shows a "Private stamps" chip next to Save/Publish; clicking it opens Card settings.
+  - Card settings › Preset details names the groups.
+  - The warning never blocks saving or publishing.
 - Archive, restore and delete act on the group (both halves). The single-image menu is hidden on a group's halves.
 
 Permission guidance:

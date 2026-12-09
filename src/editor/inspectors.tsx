@@ -1,4 +1,5 @@
 import {
+  Alert02Icon,
   AlignBottomIcon,
   AlignHorizontalCenterIcon,
   AlignLeftIcon,
@@ -114,6 +115,20 @@ export function InspectorHeader({ icon, title, subtitle, tone = "primary", eleme
         {element && onToggleLocked ? <IconButton icon={element.locked ? LockKeyIcon : SquareUnlock01Icon} label={element.locked ? "Unlock" : "Lock"} variant="soft" active={Boolean(element.locked)} onClick={onToggleLocked} /> : null}
       </div>
       {children}
+    </div>
+  );
+}
+
+/** What the preset editor says when the card uses stamps from a private group. */
+export function privateStampsMessage(groupNames: string[]) {
+  return `This card uses private stamps (${groupNames.join(", ")}). Any venue that picks this preset can use them.`;
+}
+
+export function PrivateStampsNotice({ groupNames }: { groupNames: string[] }) {
+  return (
+    <div className="lce-notice lce-notice--warning" role="note">
+      <Icon icon={Alert02Icon} size={16} />
+      <span>{privateStampsMessage(groupNames)}</span>
     </div>
   );
 }
@@ -736,6 +751,8 @@ type CardSettingsProps = {
   background: LoyaltyCardBackground | null;
   onBackgroundChange: (background: BackgroundUpdate) => void;
   showPresetDetails: boolean;
+  /** Private stamp groups this preset's card uses (shown as a warning in Preset details). */
+  privateStampGroupNames?: string[];
   meta: ReactNode;
   sample: SampleData;
   onSampleChange: (sample: SampleData) => void;
@@ -747,7 +764,7 @@ type CardSettingsProps = {
   onImportImageUrl?: ImportImageHandler;
 };
 
-export function CardSettingsBody({ record, commit, face, background, onBackgroundChange, showPresetDetails, meta, sample, onSampleChange, previewCount, previewTotal, hasStampGrid, onPreviewCountChange, onUploadImage, onImportImageUrl }: CardSettingsProps) {
+export function CardSettingsBody({ record, commit, face, background, onBackgroundChange, showPresetDetails, privateStampGroupNames = [], meta, sample, onSampleChange, previewCount, previewTotal, hasStampGrid, onPreviewCountChange, onUploadImage, onImportImageUrl }: CardSettingsProps) {
   const radius = record.designSchema.canvas.borderRadius ?? 32;
   const setRadius = (borderRadius: number) => commit((current) => ({ ...current, designSchema: { ...current.designSchema, canvas: { ...current.designSchema.canvas, borderRadius: clampNumber(borderRadius, 0, 160) } } }));
   const visible = record.status === "published";
@@ -757,6 +774,7 @@ export function CardSettingsBody({ record, commit, face, background, onBackgroun
     <>
       {showPresetDetails ? (
         <Section label="Preset details" aside={<Chip tone={visible ? "success" : "warning"}>{visible ? "Visible to venues" : "Hidden from venues"}</Chip>}>
+          {privateStampGroupNames.length ? <PrivateStampsNotice groupNames={privateStampGroupNames} /> : null}
           <TextInput label="Name" value={record.name} onChange={(name) => commit((current) => ({ ...current, name, slug: slugifyPresetName(name) || current.slug }))} />
           <Field label="Category">
             <div className="lce-chip-row lce-chip-row--wrap" role="radiogroup" aria-label="Category">

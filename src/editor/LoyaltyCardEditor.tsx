@@ -1,5 +1,6 @@
 import {
   Add01Icon,
+  Alert02Icon,
   AlignBottomIcon,
   AlignHorizontalCenterIcon,
   AlignLeftIcon,
@@ -116,6 +117,7 @@ import {
   LineInspectorBody,
   lineHeader,
   LockedNotice,
+  privateStampsMessage,
   MultiSelectionBody,
   OpacitySection,
   PositionSection,
@@ -795,6 +797,21 @@ export function LoyaltyCardEditor({
     () => (previewText ? updateElement(record.designSchema, activeFace, previewText.id, () => previewText) : record.designSchema),
     [previewText, record.designSchema, activeFace]
   );
+  // Private stamp groups whose images this preset's card uses. A venue that picks the preset gets
+  // its images, so the preset editor warns (it never blocks saving or publishing).
+  const privateStampGroupNames = useMemo(() => {
+    const privateGroups = showPresetDetails ? (stampGroups || []).filter((group) => group.visibility === "venues") : [];
+    if (!privateGroups.length) return [];
+    const usedUrls = new Set<string>();
+    const collect = (node: unknown) => {
+      if (typeof node === "string") usedUrls.add(node);
+      else if (Array.isArray(node)) node.forEach(collect);
+      else if (node && typeof node === "object") Object.values(node).forEach(collect);
+    };
+    collect(record.designSchema);
+    const uses = (url?: string) => Boolean(url) && usedUrls.has(url as string);
+    return privateGroups.filter((group) => uses(group.emptyAsset.cdnUrl) || uses(group.filledAsset.cdnUrl)).map((group) => group.name);
+  }, [showPresetDetails, stampGroups, record.designSchema]);
   // An edit made on the canvas while a font is previewed (dragging the text) keeps the real font.
   const withRealFont = (element: LoyaltyCardElement): LoyaltyCardElement => {
     if (!previewText || element.id !== previewText.id || element.type !== "text" || selectedElement?.type !== "text") return element;
@@ -1128,6 +1145,7 @@ export function LoyaltyCardEditor({
             background={activeBackground}
             onBackgroundChange={updateBackground}
             showPresetDetails={showPresetDetails}
+            privateStampGroupNames={privateStampGroupNames}
             meta={renderMeta ? renderMeta({ record: value, update: (updater) => commit(updater) }) : null}
             sample={sample}
             onSampleChange={setSample}
@@ -1373,6 +1391,13 @@ export function LoyaltyCardEditor({
             {moreMenuOpen ? <Menu label="More actions" items={moreItems} onClose={() => setMoreMenuOpen(false)} /> : null}
           </span>
           {actions || onSaveDraft || onPublish ? <span className="lce-topbar__divider" aria-hidden="true" /> : null}
+          {privateStampGroupNames.length ? (
+            // Never blocks saving or publishing: it opens Card settings, where Preset details says more.
+            <button type="button" className="lce-topbar__warning" title={privateStampsMessage(privateStampGroupNames)} aria-label={privateStampsMessage(privateStampGroupNames)} onClick={() => setSelectedElementIds([])}>
+              <Icon icon={Alert02Icon} size={16} />
+              <span>Private stamps</span>
+            </button>
+          ) : null}
           {actions ? <div className="lce-topbar__actions">{actions}</div> : null}
           {onSaveDraft ? <button type="button" className="lce-button" disabled={isSaving} onClick={onSaveDraft}>{saveDraftLabel}</button> : null}
           {onPublish ? <button type="button" className="lce-button lce-button--ink" disabled={isSaving} onClick={onPublish}>{publishLabel}</button> : null}
