@@ -301,7 +301,10 @@ export function AssetUploadDialog({ onUpload, onUploadGroup, searchVenues, onClo
       {stampPair && searchVenues ? (
         <div className="lce-field">
           <span className="lce-field__label">Who can use it</span>
-          <StampGroupAccessField value={access} onChange={setAccess} searchVenues={searchVenues} />
+          <StampGroupAccessField value={access} onChange={(next) => {
+            setAccess(next);
+            setError(null);
+          }} searchVenues={searchVenues} />
         </div>
       ) : null}
       {error ? <p className="lce-error" role="alert">{error}</p> : null}
@@ -343,7 +346,10 @@ function StampGroupAccessDialog({ group, searchVenues, onSave, onClose }: { grou
         </>
       )}
     >
-      <StampGroupAccessField value={access} onChange={setAccess} searchVenues={searchVenues} />
+      <StampGroupAccessField value={access} onChange={(next) => {
+        setAccess(next);
+        setError(null);
+      }} searchVenues={searchVenues} />
       {error ? <p className="lce-error" role="alert">{error}</p> : null}
     </Modal>
   );
