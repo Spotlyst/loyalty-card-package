@@ -129,12 +129,12 @@ import {
 } from "./inspectors.js";
 import type { BackgroundUpdate, ImportImageHandler, LoyaltyCardEditorImageContext, SampleData, StampGridTab, StampPreviewState, UploadImageHandler } from "./inspectors.js";
 import { LibraryFontsSection, LibraryPanel } from "./libraryUi.js";
-import type { LibraryKind, LoyaltyCardEditorLibraryAsset, StampTarget, UploadLibraryAssetHandler } from "./libraryUi.js";
+import type { LibraryKind, LoyaltyCardEditorLibraryAsset, LoyaltyCardEditorStampGroup, LoyaltyCardEditorStampGroupAccess, SearchStampGroupVenues, StampTarget, UploadLibraryAssetHandler, UploadStampGroupHandler } from "./libraryUi.js";
 import { Icon, IconButton, Menu, Modal, Segmented, Switch, Tile, cx } from "./ui.js";
 import type { IconType, MenuItem } from "./ui.js";
 
 export type { LoyaltyCardEditorImageContext } from "./inspectors.js";
-export type { LoyaltyCardEditorLibraryAsset } from "./libraryUi.js";
+export type { LoyaltyCardEditorLibraryAsset, LoyaltyCardEditorStampGroup, LoyaltyCardEditorStampGroupAccess, StampGroupVenueOption } from "./libraryUi.js";
 export type { LoyaltyCardEditorUploadedFont } from "./fontsUi.js";
 
 export type LoyaltyCardEditorMediaResult = MediaResult;
@@ -176,6 +176,23 @@ export type LoyaltyCardEditorProps = {
   onArchiveLibraryAsset?: (assetId: string) => Promise<void>;
   onRestoreLibraryAsset?: (assetId: string) => Promise<void>;
   onDeleteLibraryAsset?: (assetId: string) => Promise<void>;
+  /**
+   * Library stamp groups: an empty and a filled stamp applied together. Passing the list (even empty)
+   * turns on the group view in Library > Stamps; "Pick separately" still lists every image on its own.
+   */
+  stampGroups?: LoyaltyCardEditorStampGroup[];
+  /** Turns the upload dialog's "Stamp" choice into an empty + filled pair uploaded as one group. */
+  onUploadStampGroup?: UploadStampGroupHandler;
+  onArchiveStampGroup?: (groupId: string) => Promise<void>;
+  onRestoreStampGroup?: (groupId: string) => Promise<void>;
+  onDeleteStampGroup?: (groupId: string) => Promise<void>;
+  /** With searchStampGroupVenues, adds "Who can use it…" to each group. */
+  onUpdateStampGroupAccess?: (groupId: string, access: LoyaltyCardEditorStampGroupAccess) => Promise<void>;
+  /**
+   * Venue search for "Who can use it" (everyone, or selected venues). With it, uploading a stamp and
+   * each group's menu let you keep a group private to the venues you pick.
+   */
+  searchStampGroupVenues?: SearchStampGroupVenues;
   onUploadFont?: (file: File, meta: { name: string; fontFamily: string; fontWeight: number; fontStyle: "normal" | "italic" }) => Promise<LoyaltyCardEditorUploadedFont>;
   onArchiveFont?: (fontId: string) => Promise<void>;
   onDeleteFont?: (fontId: string) => Promise<void>;
@@ -321,6 +338,13 @@ export function LoyaltyCardEditor({
   onArchiveLibraryAsset,
   onRestoreLibraryAsset,
   onDeleteLibraryAsset,
+  stampGroups,
+  onUploadStampGroup,
+  onArchiveStampGroup,
+  onRestoreStampGroup,
+  onDeleteStampGroup,
+  onUpdateStampGroupAccess,
+  searchStampGroupVenues,
   onUploadFont,
   onArchiveFont,
   onDeleteFont,
@@ -341,6 +365,8 @@ export function LoyaltyCardEditor({
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [leftTab, setLeftTab] = useState<LeftTab>("add");
   const [libraryTarget, setLibraryTarget] = useState<StampTarget>("filled");
+  // Library > Stamps: false shows stamp groups (empty + filled applied together); true shows every image on its own.
+  const [pickSeparately, setPickSeparately] = useState(false);
   const [inspectorPane, setInspectorPane] = useState<"properties" | "fontPicker">("properties");
   // A font hovered in the font list, shown on the canvas only: never committed, so no undo step and no unsaved change.
   const [fontPreview, setFontPreview] = useState<{ elementId: string; target: FontPickTarget } | null>(null);
@@ -769,6 +795,25 @@ export function LoyaltyCardEditor({
   const filledUrlsOf = (grid: LoyaltyCardStampGridElement) => Array.from(new Set([...(grid.filledImageUrls || []), grid.filledImageUrl || ""].filter(Boolean)));
   const libraryActiveUrls = stampMode && stampTargetGrid ? (libraryTarget === "empty" ? [stampTargetGrid.emptyImageUrl || ""].filter(Boolean) : filledUrlsOf(stampTargetGrid)) : [];
 
+  // A stamp group sets both stamp images in one edit (one undo step). The filled list keeps its
+  // usual shape: filledImageUrl and filledImageUrls both hold the group's filled stamp.
+  const handleStampGroupPick = (group: LoyaltyCardEditorStampGroup) => {
+    if (!stampMode || !stampTargetGrid) return;
+    updateLayerElement(stampTargetGrid.id, (element) => (element.type !== "stampGrid" ? element : {
+      ...element,
+      emptyMode: "image",
+      emptyImageUrl: group.emptyAsset.cdnUrl,
+      filledMode: "image",
+      filledImageUrl: group.filledAsset.cdnUrl,
+      filledImageUrls: [group.filledAsset.cdnUrl],
+    }));
+    setSelectedElementIds([stampTargetGrid.id]);
+    setStampTab("stamps");
+  };
+  const activeStampGroupIds = stampMode && stampTargetGrid
+    ? (stampGroups || []).filter((group) => stampTargetGrid.emptyImageUrl === group.emptyAsset.cdnUrl && filledUrlsOf(stampTargetGrid).includes(group.filledAsset.cdnUrl)).map((group) => group.id)
+    : [];
+
   const handleLibraryPick = (asset: LoyaltyCardEditorLibraryAsset, kind: LibraryKind) => {
     if (stampMode && stampTargetGrid && kind !== "patterns") {
       updateLayerElement(stampTargetGrid.id, (element) => {
@@ -786,8 +831,10 @@ export function LoyaltyCardEditor({
     handleAddElement("asset", { imageUrl: asset.cdnUrl });
   };
 
+  // "Choose from the Library" for one half (Stamps tab) opens the image-by-image view.
   const openLibraryFor = (target: StampTarget) => {
     setLibraryTarget(target);
+    setPickSeparately(true);
     setLeftTab("library");
   };
 
@@ -1267,6 +1314,17 @@ export function LoyaltyCardEditor({
       onArchive={onArchiveLibraryAsset}
       onRestore={onRestoreLibraryAsset}
       onDelete={onDeleteLibraryAsset}
+      stampGroups={stampGroups}
+      activeGroupIds={activeStampGroupIds}
+      pickSeparately={pickSeparately}
+      onPickSeparatelyChange={setPickSeparately}
+      onPickGroup={handleStampGroupPick}
+      onUploadGroup={onUploadStampGroup}
+      onArchiveGroup={onArchiveStampGroup}
+      onRestoreGroup={onRestoreStampGroup}
+      onDeleteGroup={onDeleteStampGroup}
+      onUpdateGroupAccess={onUpdateStampGroupAccess}
+      searchVenues={searchStampGroupVenues}
       fontsSection={(
         <LibraryFontsSection onUpload={onUploadFont ? () => setFontUploadOpen(true) : undefined}>
           <UploadedFontsList groups={fontGroups} onArchive={onArchiveFont} onDelete={onDeleteFont} />

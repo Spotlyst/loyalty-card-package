@@ -1470,6 +1470,20 @@
   object-fit: contain;
 }
 
+/* Upload a stamp: the empty and the filled image side by side. */
+.lce-image-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lce-image-pair .lce-dropzone strong {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .lce-upload-row {
   display: grid;
   gap: 10px;
@@ -1940,6 +1954,150 @@
 .lce-asset__more .lce-icon-button {
   background: var(--lce-panel);
   box-shadow: var(--lce-shadow-pop);
+}
+
+/* Who can use a stamp group: everyone, or selected venues. */
+.lce-access {
+  display: grid;
+  gap: 10px;
+}
+
+.lce-access__results {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  max-height: 220px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--lce-line);
+  border-radius: 16px;
+  scrollbar-width: thin;
+}
+
+.lce-access__venue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--lce-ink);
+  text-align: left;
+}
+
+.lce-access__venue span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.lce-access__venue strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lce-access__venue small {
+  color: var(--lce-muted);
+  font-size: 11.5px;
+}
+
+.lce-access__venue:hover,
+.lce-access__venue:focus-visible {
+  background: var(--lce-soft);
+}
+
+.lce-access__venue--selected,
+.lce-access__venue--selected:hover {
+  background: var(--lce-primary-soft);
+  color: var(--lce-primary-text);
+}
+
+.lce-access__results .lce-empty {
+  padding: 10px;
+}
+
+/* Library stamp groups: one tile per empty + filled pair. */
+.lce-stamp-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lce-stamp-group {
+  position: relative;
+}
+
+.lce-stamp-group__button {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 10px 9px;
+  border: 1.5px solid transparent;
+  border-radius: 18px;
+  background: var(--lce-soft);
+  text-align: center;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms var(--lce-ease);
+}
+
+.lce-stamp-group__button:hover:not(:disabled) {
+  background: var(--lce-soft-hover);
+}
+
+.lce-stamp-group__button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.lce-stamp-group__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lce-stamp-group__pair img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.lce-stamp-group__name {
+  overflow: hidden;
+  color: var(--lce-ink);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lce-stamp-group__chip {
+  justify-self: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--lce-ink);
+  color: var(--lce-panel);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lce-stamp-group--active .lce-stamp-group__button {
+  border-color: var(--lce-primary);
+  background: var(--lce-primary-soft);
+}
+
+.lce-stamp-group--archived .lce-stamp-group__button {
+  opacity: 0.55;
+}
+
+.lce-stamp-group:hover .lce-asset__more,
+.lce-stamp-group:focus-within .lce-asset__more {
+  opacity: 1;
 }
 
 .lce-asset__error {
