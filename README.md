@@ -199,7 +199,7 @@ A stamp group is an empty and a filled stamp image uploaded and applied together
 />
 ```
 
-- **Library › Stamps** shows one tile per group. With a stamp grid selected, clicking a tile sets the grid's empty and filled image in one undo step (`emptyMode`/`emptyImageUrl`, `filledMode`/`filledImageUrl` and `filledImageUrls`).
+- **Library › Stamps** shows one tile per group (until the first group exists, the single stamps show as before). With a stamp grid selected, clicking a tile sets the grid's empty and filled image in one undo step (`emptyMode`/`emptyImageUrl`, `filledMode`/`filledImageUrl` and `filledImageUrls`).
 - **"Pick empty and filled separately"** brings back the Empty/Filled target and lists every stamp image on its own: both halves of each group and the single stamps uploaded before groups. "Choose from the Library" in the stamp settings opens this view.
 - **Upload:** with `onUploadStampGroup`, "Use it as" offers Stamp / Icon / Pattern. Stamp asks for both images and one name. Icon and Pattern still go through `onUploadLibraryAsset`.
 - **Who can use it:** with `searchStampGroupVenues`, the upload dialog and each group's "Who can use it…" menu offer Everyone (the default) or Selected venues, with a venue search.

@@ -1339,6 +1339,7 @@ export function LoyaltyCardEditor({
       onDeleteGroup={onDeleteStampGroup}
       onUpdateGroupAccess={onUpdateStampGroupAccess}
       searchVenues={searchStampGroupVenues}
+      stampGridLocked={Boolean(stampTargetGrid?.locked)}
       fontsSection={(
         <LibraryFontsSection onUpload={onUploadFont ? () => setFontUploadOpen(true) : undefined}>
           <UploadedFontsList groups={fontGroups} onArchive={onArchiveFont} onDelete={onDeleteFont} />

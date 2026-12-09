@@ -203,7 +203,12 @@ function ImagePicker({ label, file, onChange, disabled, hint }: { label: string;
   const previewUrl = useObjectUrl(file);
   return (
     <>
-      <input ref={inputRef} className="lce-file-input" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" aria-label={label} onChange={(event) => onChange(event.target.files?.[0] || null)} />
+      <input ref={inputRef} className="lce-file-input" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp" aria-label={label} onChange={(event) => {
+        // Some browsers report a cancelled chooser as "no file": keep the image already chosen.
+        const next = event.target.files?.[0];
+        if (next) onChange(next);
+        event.target.value = "";
+      }} />
       <button type="button" className="lce-dropzone" disabled={disabled} onClick={() => inputRef.current?.click()}>
         {previewUrl ? <img src={previewUrl} alt="" /> : <Icon icon={CloudUploadIcon} size={22} />}
         <strong>{file ? file.name : label}</strong>
@@ -250,7 +255,7 @@ export function AssetUploadDialog({ onUpload, onUploadGroup, searchVenues, onClo
       }
       onClose();
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Upload failed.");
+      setError(uploadError instanceof Error && uploadError.message ? uploadError.message : "Upload failed.");
     } finally {
       setIsUploading(false);
     }
@@ -328,7 +333,7 @@ function StampGroupAccessDialog({ group, searchVenues, onSave, onClose }: { grou
       await onSave(group.id, access);
       onClose();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Couldn't save. Try again.");
+      setError(saveError instanceof Error && saveError.message ? saveError.message : "Couldn't save. Try again.");
     } finally {
       setSaving(false);
     }
@@ -355,9 +360,9 @@ function StampGroupAccessDialog({ group, searchVenues, onSave, onClose }: { grou
   );
 }
 
+// Only hosts that know the venue list (the Admin-Panel) show the chip; venue editors see none.
 export function stampGroupAccessLabel(group: LoyaltyCardEditorStampGroup) {
-  if (group.visibility !== "venues") return null;
-  if (!group.venues) return "Private";
+  if (group.visibility !== "venues" || !group.venues) return null;
   return `Private · ${group.venues.length} venue${group.venues.length === 1 ? "" : "s"}`;
 }
 
@@ -432,16 +437,19 @@ type LibraryPanelProps = {
   onDeleteGroup?: (id: string) => Promise<void>;
   onUpdateGroupAccess?: (id: string, access: LoyaltyCardEditorStampGroupAccess) => Promise<void>;
   searchVenues?: SearchStampGroupVenues;
+  /** The stamp grid in question is locked, so stamps can't be applied until it's unlocked. */
+  stampGridLocked?: boolean;
 };
 
-export function LibraryPanel({ assets, target, onTargetChange, stampMode, activeUrls, onPick, onUpload, onArchive, onRestore, onDelete, fontsSection, stampGroups, activeGroupIds = [], pickSeparately = false, onPickSeparatelyChange, onPickGroup, onUploadGroup, onArchiveGroup, onRestoreGroup, onDeleteGroup, onUpdateGroupAccess, searchVenues }: LibraryPanelProps) {
+export function LibraryPanel({ assets, target, onTargetChange, stampMode, activeUrls, onPick, onUpload, onArchive, onRestore, onDelete, fontsSection, stampGroups, activeGroupIds = [], pickSeparately = false, onPickSeparatelyChange, onPickGroup, onUploadGroup, onArchiveGroup, onRestoreGroup, onDeleteGroup, onUpdateGroupAccess, searchVenues, stampGridLocked = false }: LibraryPanelProps) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<LibraryKind>("stamps");
   const [showArchived, setShowArchived] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [accessGroupId, setAccessGroupId] = useState<string | null>(null);
   const normalizedQuery = query.trim().toLowerCase();
-  const hasGroups = Boolean(stampGroups);
+  // Until the first group exists (right after rollout) the single stamps show as before.
+  const hasGroups = Boolean(stampGroups && stampGroups.length > 0);
   // Group view: one tile per empty + filled pair. "Pick separately" shows every stamp image on its own, as before groups.
   const groupView = kind === "stamps" && hasGroups && !pickSeparately;
   const groupNames = useMemo(() => new Map((stampGroups || []).map((group) => [group.id, group.name])), [stampGroups]);
@@ -459,6 +467,13 @@ export function LibraryPanel({ assets, target, onTargetChange, stampMode, active
     .filter((group) => (showArchived ? group.status === "archived" : group.status !== "archived"))
     .filter((group) => !normalizedQuery || group.name.toLowerCase().includes(normalizedQuery)), [stampGroups, showArchived, normalizedQuery]);
   const accessGroup = accessGroupId ? (stampGroups || []).find((group) => group.id === accessGroupId) || null : null;
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeAccessDialog = () => {
+    const name = accessGroup?.name;
+    setAccessGroupId(null);
+    // The menu item that opened it is gone, so put keyboard focus back on the group's "…" button.
+    if (name) window.requestAnimationFrame(() => Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("button") || []).find((button) => button.getAttribute("aria-label") === `More for ${name}`)?.focus());
+  };
 
   useEffect(() => {
     if (archivedCount === 0) setShowArchived(false);
@@ -468,7 +483,7 @@ export function LibraryPanel({ assets, target, onTargetChange, stampMode, active
   const emptyText = showArchived ? "Nothing archived here." : normalizedQuery ? `No images match “${query}”.` : `No ${KIND_LABELS[kind].toLowerCase()} yet.`;
 
   return (
-    <div className="lce-panel-body">
+    <div ref={panelRef} className="lce-panel-body">
       <label className="lce-search">
         <Icon icon={Search01Icon} size={16} />
         <input value={query} placeholder="Search images" aria-label="Search images" onChange={(event) => setQuery(event.target.value)} />
@@ -488,7 +503,7 @@ export function LibraryPanel({ assets, target, onTargetChange, stampMode, active
           <Segmented label="Use the image as" value={target} options={[{ value: "empty", label: "Empty stamp" }, { value: "filled", label: "Filled stamp" }]} onChange={onTargetChange} />
         </div>
       ) : (
-        <p className="lce-hint">{kind === "stamps" ? (stampMode ? "Click a stamp to use its empty and filled image." : "Select a stamp grid on the back of the card to use these as stamps.") : "Click an image to add it to the card."}</p>
+        <p className="lce-hint">{kind === "stamps" ? (stampMode ? "Click a stamp to use its empty and filled image." : stampGridLocked ? "Unlock the stamp grid to change its stamps." : "Select a stamp grid on the back of the card to use these as stamps.") : "Click an image to add it to the card."}</p>
       )}
       {groupView ? (
         visibleGroups.length ? (
@@ -534,7 +549,7 @@ export function LibraryPanel({ assets, target, onTargetChange, stampMode, active
           onClose={() => setUploadOpen(false)}
         />
       ) : null}
-      {accessGroup && onUpdateGroupAccess && searchVenues ? <StampGroupAccessDialog group={accessGroup} searchVenues={searchVenues} onSave={onUpdateGroupAccess} onClose={() => setAccessGroupId(null)} /> : null}
+      {accessGroup && onUpdateGroupAccess && searchVenues ? <StampGroupAccessDialog group={accessGroup} searchVenues={searchVenues} onSave={onUpdateGroupAccess} onClose={closeAccessDialog} /> : null}
     </div>
   );
 }
