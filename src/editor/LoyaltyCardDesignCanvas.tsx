@@ -1,8 +1,10 @@
+import { LockKeyIcon } from "@hugeicons/core-free-icons";
 import { LoyaltyCardRenderer } from "../react/LoyaltyCardRenderer.js";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { resolveLoyaltyCardToken, type LoyaltyCardDesignSchema, type LoyaltyCardElement, type LoyaltyCardFaceKey, type LoyaltyCardStampGridElement, type LoyaltyCardStampSlot, type LoyaltyCardTokens } from "../schema.js";
 import { resolveFittedStampGridLayout } from "../stampGridLayout.js";
+import { Icon } from "./ui.js";
 
 type LoyaltyCardDesignCanvasProps = {
   schema: LoyaltyCardDesignSchema;
@@ -20,6 +22,11 @@ type LoyaltyCardDesignCanvasProps = {
   renderSelectionTag?: (element: LoyaltyCardElement) => ReactNode;
   /** Changing this replays the stamp animations. */
   replayKey?: number;
+  /**
+   * Shown as a lock badge on a selected locked element; clicking it calls this to unlock.
+   * Without it, locked elements still select on click but show no badge.
+   */
+  onUnlockElement?: (elementId: string) => void;
 };
 
 type ResizeDirection = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -417,6 +424,7 @@ export function LoyaltyCardDesignCanvas({
   cardWidth,
   renderSelectionTag,
   replayKey = 0,
+  onUnlockElement,
 }: LoyaltyCardDesignCanvasProps) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const stampContextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -738,17 +746,52 @@ export function LoyaltyCardDesignCanvas({
     window.addEventListener("pointercancel", handleEnd);
   };
 
+  // The layer's rotated bounds in canvas pixels, for things drawn upright around it.
+  const rotatedBox = (element: LoyaltyCardElement) => {
+    const angle = ((element.rotation || 0) * Math.PI) / 180;
+    const halfWidth = (element.width * Math.abs(Math.cos(angle)) + element.height * Math.abs(Math.sin(angle))) / 2;
+    const halfHeight = (element.width * Math.abs(Math.sin(angle)) + element.height * Math.abs(Math.cos(angle))) / 2;
+    const centerX = element.x + element.width / 2;
+    const centerY = element.y + element.height / 2;
+    return { left: (centerX - halfWidth) * scale, right: (centerX + halfWidth) * scale, top: (centerY - halfHeight) * scale };
+  };
+
   // Drawn in card coordinates above the layer's rotated bounds, so it stays on top whatever the rotation.
   const renderSelectionTagFor = (element: LoyaltyCardElement) => {
     if (!renderSelectionTag || element.id !== selectedElement?.id) return null;
     const tag = renderSelectionTag(element);
     if (tag === null || tag === undefined || tag === false) return null;
-    const angle = ((element.rotation || 0) * Math.PI) / 180;
-    const halfWidth = (element.width * Math.abs(Math.cos(angle)) + element.height * Math.abs(Math.sin(angle))) / 2;
-    const halfHeight = (element.width * Math.abs(Math.sin(angle)) + element.height * Math.abs(Math.cos(angle))) / 2;
-    const left = (element.x + element.width / 2 - halfWidth) * scale;
-    const top = (element.y + element.height / 2 - halfHeight) * scale;
+    const { left, top } = rotatedBox(element);
     return <span className="loyalty-design-canvas__tag" style={{ left, top }}>{tag}</span>;
+  };
+
+  // A selected locked layer gets a lock badge on its top-right corner; clicking it unlocks the layer.
+  const renderLockBadgeFor = (element: LoyaltyCardElement) => {
+    if (!onUnlockElement || !element.locked || !selectedElementIds.includes(element.id)) return null;
+    const { right, top } = rotatedBox(element);
+    return (
+      <button
+        type="button"
+        className="loyalty-design-canvas__lock"
+        style={{ left: right, top }}
+        aria-label={`Unlock ${element.name?.trim() || "this layer"}`}
+        title="Locked: click to unlock"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onUnlockElement(element.id);
+        }}
+      >
+        <Icon icon={LockKeyIcon} size={12} />
+      </button>
+    );
+  };
+
+  // A locked layer can be selected (to unlock it), but a press on it never drags, resizes or rotates it.
+  const selectLockedElement = (event: ReactPointerEvent, element: LoyaltyCardElement) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!selectedElementIds.includes(element.id) || event.shiftKey || event.altKey) onSelectElement(element.id, event.shiftKey, event.altKey);
   };
 
   const renderHandles = (element: LoyaltyCardElement) => {
@@ -1014,13 +1057,14 @@ export function LoyaltyCardDesignCanvas({
               style={overlayElementStyle(element, scale)}
               onPointerMove={(event) => updateStampEditorPointer(event, element)}
               onPointerLeave={() => clearStampEditorPointer(element)}
-              onPointerDown={(event) => element.locked ? event.stopPropagation() : startDrag(event, element)}
+              onPointerDown={(event) => element.locked ? selectLockedElement(event, element) : startDrag(event, element)}
             >
               {element.locked ? null : renderHandles(element)}
               {renderStampGridInlineEditor(element)}
             </div>
           ))}
           {visibleElements.filter((element) => element.id === selectedElement?.id).map((element) => <Fragment key={`tag-${element.id}`}>{renderSelectionTagFor(element)}</Fragment>)}
+          {visibleElements.filter((element) => element.locked && selectedElementIds.includes(element.id)).map((element) => <Fragment key={`lock-${element.id}`}>{renderLockBadgeFor(element)}</Fragment>)}
           {selectedGroups.map(renderGroupOverlay)}
         </div>
       </div>

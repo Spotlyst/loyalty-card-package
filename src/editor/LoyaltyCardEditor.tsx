@@ -832,6 +832,11 @@ export function LoyaltyCardEditor({
         handleRedo();
         return;
       }
+      if (isModifier && event.shiftKey && key === "l") {
+        event.preventDefault();
+        toggleSelectionLock();
+        return;
+      }
       if (isModifier && key === "c") {
         event.preventDefault();
         copySelectedElements();
@@ -1332,7 +1337,7 @@ export function LoyaltyCardEditor({
             </span>
             <span className="lce-arrange__divider" aria-hidden="true" />
             <IconButton icon={Copy01Icon} label="Duplicate (Ctrl+D)" disabled={selectedEditableElements.length === 0} onClick={duplicateSelectedElements} />
-            <IconButton icon={selectionLocked ? LockKeyIcon : SquareUnlock01Icon} label={selectionLocked ? "Unlock" : "Lock"} active={selectionLocked} disabled={!hasSelection} onClick={toggleSelectionLock} />
+            <IconButton icon={selectionLocked ? LockKeyIcon : SquareUnlock01Icon} label={selectionLocked ? "Unlock (Ctrl+Shift+L)" : "Lock (Ctrl+Shift+L)"} active={selectionLocked} disabled={!hasSelection} onClick={toggleSelectionLock} />
             <IconButton icon={Delete02Icon} label="Delete" tone="danger" disabled={selectedEditableElements.length === 0} onClick={handleDeleteElement} />
           </div>
 
@@ -1352,6 +1357,7 @@ export function LoyaltyCardEditor({
                 commit((preset) => normalizeLoyaltyCardPreset({ ...preset, designSchema: updateElement(preset.designSchema, activeFace, elementId, () => withRealFont(nextElement)) }), options);
               }}
               onChangeElements={(nextElements, options) => commitElements(nextElements.map(withRealFont), options)}
+              onUnlockElement={(elementId) => updateLayerElement(elementId, (element) => ({ ...element, locked: false }))}
             />
           </div>
 

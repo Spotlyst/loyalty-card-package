@@ -2244,6 +2244,28 @@
   transform: translate(-1px, calc(-100% - 9px));
 }
 
+/* A selected locked layer: lock badge on its top-right corner, click to unlock. */
+.loyalty-design-canvas__lock {
+  position: absolute;
+  z-index: 26;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1.5px solid #ffffff;
+  border-radius: 999px;
+  background: var(--lce-primary, #f45925);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(24, 19, 17, 0.28);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.loyalty-design-canvas__lock:hover {
+  background: color-mix(in srgb, var(--lce-primary, #f45925) 82%, #000000);
+}
+
 /* ---------- Inspector ---------- */
 
 .lce-inspector__header {
@@ -3496,6 +3518,10 @@
 .lce-root .loyalty-design-canvas__element--selected {
   border: 1.5px solid var(--lce-primary);
   box-shadow: none;
+}
+
+.lce-root .loyalty-design-canvas__element--locked.loyalty-design-canvas__element--selected {
+  border-style: dashed;
 }
 
 .lce-root .loyalty-design-canvas__element:not(.loyalty-design-canvas__element--selected):hover {
