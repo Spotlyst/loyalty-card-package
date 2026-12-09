@@ -2385,7 +2385,8 @@
 
 .loyalty-design-canvas__tag {
   position: absolute;
-  z-index: 25;
+  /* Above every layer's overlay (their z-index is the layer order), below the context menu (2000). */
+  z-index: 1500;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -2405,7 +2406,7 @@
 /* A selected locked layer: lock badge on its top-right corner, click to unlock. */
 .loyalty-design-canvas__lock {
   position: absolute;
-  z-index: 26;
+  z-index: 1501;
   display: grid;
   place-items: center;
   width: 24px;

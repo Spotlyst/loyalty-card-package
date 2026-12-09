@@ -505,6 +505,14 @@ export function LoyaltyCardEditor({
     valueRef.current = value;
   }, [value]);
 
+  // A press on a layer may become a drag. Keep the record from before it, and only put it on the undo
+  // stack (which clears redo) once the drag changes something, so a plain click keeps redo.
+  const interactionBaseRef = useRef<LoyaltyCardPresetRecord | null>(null);
+  const beginInteraction = () => {
+    interactionBaseRef.current = valueRef.current;
+    lastCommitAtRef.current = 0;
+  };
+
   const pushUndo = (base: LoyaltyCardPresetRecord = valueRef.current) => {
     const stack = dropUnchanged([...undoStackRef.current], base);
     undoStackRef.current = [...stack.slice(-(HISTORY_LIMIT - 1)), structuredClone(base)];
@@ -518,7 +526,13 @@ export function LoyaltyCardEditor({
     const base = valueRef.current;
     const next = updater(base);
     if (next === base || recordKey(next) === recordKey(base)) return;
-    if (options.recordHistory !== false) {
+    if (options.recordHistory === false) {
+      if (interactionBaseRef.current) {
+        pushUndo(interactionBaseRef.current);
+        interactionBaseRef.current = null;
+      }
+    } else {
+      interactionBaseRef.current = null;
       const now = Date.now();
       const change = describeRecordChange(base, next);
       const inRun = now - lastCommitAtRef.current < HISTORY_COALESCE_MS && change === lastCommitChangeRef.current && undoStackRef.current.length > 0;
@@ -1410,7 +1424,7 @@ export function LoyaltyCardEditor({
               replayKey={replayKey}
               renderSelectionTag={renderSelectionTag}
               onSelectElement={handleSelectElement}
-              onBeginInteraction={pushUndo}
+              onBeginInteraction={beginInteraction}
               onChangeElement={(elementId, nextElement, options) => {
                 commit((preset) => normalizeLoyaltyCardPreset({ ...preset, designSchema: updateElement(preset.designSchema, activeFace, elementId, () => withRealFont(nextElement)) }), options);
               }}
