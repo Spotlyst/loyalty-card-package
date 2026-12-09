@@ -93,21 +93,19 @@ import {
 } from "./editorUtils.js";
 import type { MediaResult } from "./editorUtils.js";
 import {
-  applyCatalogFontToText,
   applyTextVariant,
-  applyUploadedFontToText,
-  chooseUploadedFontVariant,
   FontPickerPanel,
   FontUploadDialog,
   getAvailableTextStyles,
   getAvailableTextWeights,
-  getUploadedFontUrl,
   groupUploadedFonts,
+  rememberRecentFont,
+  resolveFontPick,
   selectedTextStyle,
   selectedTextWeight,
   UploadedFontsList,
 } from "./fontsUi.js";
-import type { LoyaltyCardEditorUploadedFont, UploadFontHandler } from "./fontsUi.js";
+import type { FontPickTarget, LoyaltyCardEditorUploadedFont, UploadFontHandler } from "./fontsUi.js";
 import {
   CardSettingsBody,
   cardSettingsHeader,
@@ -344,6 +342,8 @@ export function LoyaltyCardEditor({
   const [leftTab, setLeftTab] = useState<LeftTab>("add");
   const [libraryTarget, setLibraryTarget] = useState<StampTarget>("filled");
   const [inspectorPane, setInspectorPane] = useState<"properties" | "fontPicker">("properties");
+  // A font hovered in the font list, shown on the canvas only: never committed, so no undo step and no unsaved change.
+  const [fontPreview, setFontPreview] = useState<{ elementId: string; target: FontPickTarget } | null>(null);
   const [stampTab, setStampTab] = useState<StampGridTab>("layout");
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [editorTheme, setEditorTheme] = useState<EditorChromeTheme>(() => getStoredEditorTheme());
@@ -746,6 +746,22 @@ export function LoyaltyCardEditor({
   const textStyleOptions = selectedElement?.type === "text" ? getAvailableTextStyles(fontGroups, selectedElement) : ["normal" as const];
   const textStyle = selectedElement?.type === "text" ? selectedTextStyle(selectedElement, textStyleOptions) : "normal";
 
+  // The canvas draws the hovered font on the selected text; everything else (layers, sides, Preview, saving) keeps the real one.
+  const previewText = useMemo(() => {
+    if (!fontPreview || inspectorPane !== "fontPicker" || selectedElement?.type !== "text" || selectedElement.id !== fontPreview.elementId) return null;
+    return resolveFontPick(selectedElement, fontPreview.target, textWeight, textStyle);
+  }, [fontPreview, inspectorPane, selectedElement, textWeight, textStyle]);
+  const canvasSchema = useMemo(
+    () => (previewText ? updateElement(record.designSchema, activeFace, previewText.id, () => previewText) : record.designSchema),
+    [previewText, record.designSchema, activeFace]
+  );
+  // An edit made on the canvas while a font is previewed (dragging the text) keeps the real font.
+  const withRealFont = (element: LoyaltyCardElement): LoyaltyCardElement => {
+    if (!previewText || element.id !== previewText.id || element.type !== "text" || selectedElement?.type !== "text") return element;
+    const { fontSource, fontKey, fontFamily, fontUrl, fontIsVariable, fontWeightMin, fontWeightMax, fontWeightDefault, fontWeight, fontStyle } = selectedElement;
+    return { ...element, fontSource, fontKey, fontFamily, fontUrl, fontIsVariable, fontWeightMin, fontWeightMax, fontWeightDefault, fontWeight, fontStyle };
+  };
+
   /* ----- library ----- */
 
   const stampTargetGrid = selectedElement?.type === "stampGrid" ? selectedElement : selectedElementIds.length === 0 && activeFace === "back" ? activeElements.find((element): element is LoyaltyCardStampGridElement => element.type === "stampGrid") || null : null;
@@ -948,15 +964,16 @@ export function LoyaltyCardEditor({
         <FontPickerPanel
           element={selectedElement}
           groups={fontGroups}
-          onClose={() => setInspectorPane("properties")}
-          onPickCatalog={(font) => {
-            updateText((element) => applyCatalogFontToText(element, font));
+          onClose={() => {
+            setFontPreview(null);
             setInspectorPane("properties");
           }}
-          onPickUploaded={(group) => {
-            const font = chooseUploadedFontVariant(group, textWeight, textStyle);
-            if (!font || !getUploadedFontUrl(font)) return;
-            updateText((element) => applyUploadedFontToText(element, font, textWeight));
+          onPreview={(target) => setFontPreview(target ? { elementId: selectedElement.id, target } : null)}
+          onPick={(target) => {
+            setFontPreview(null);
+            if (!resolveFontPick(selectedElement, target, textWeight, textStyle)) return;
+            updateText((element) => resolveFontPick(element, target, textWeight, textStyle) || element);
+            rememberRecentFont(target);
             setInspectorPane("properties");
           }}
         />
@@ -1321,7 +1338,7 @@ export function LoyaltyCardEditor({
 
           <div ref={stageRef} className="lce-stage">
             <LoyaltyCardDesignCanvas
-              schema={record.designSchema}
+              schema={canvasSchema}
               face={activeFace}
               selectedElementIds={selectedElementIds}
               tokens={editorTokens}
@@ -1332,9 +1349,9 @@ export function LoyaltyCardEditor({
               onSelectElement={handleSelectElement}
               onBeginInteraction={pushUndo}
               onChangeElement={(elementId, nextElement, options) => {
-                commit((preset) => normalizeLoyaltyCardPreset({ ...preset, designSchema: updateElement(preset.designSchema, activeFace, elementId, () => nextElement) }), options);
+                commit((preset) => normalizeLoyaltyCardPreset({ ...preset, designSchema: updateElement(preset.designSchema, activeFace, elementId, () => withRealFont(nextElement)) }), options);
               }}
-              onChangeElements={commitElements}
+              onChangeElements={(nextElements, options) => commitElements(nextElements.map(withRealFont), options)}
             />
           </div>
 

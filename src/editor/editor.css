@@ -2881,7 +2881,8 @@
   font-size: 11px;
 }
 
-.lce-font-row:hover {
+.lce-font-row:hover,
+.lce-font-row:focus-visible {
   background: var(--lce-soft);
 }
 

@@ -1,5 +1,6 @@
 import { Archive02Icon, ArrowLeft01Icon, CloudUploadIcon, Delete02Icon, MoreHorizontalIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { findLoyaltyCardFont, getLoyaltyCardFontCategoryLabel, loyaltyCardFontCatalog } from "../fonts.js";
 import type { LoyaltyCardFontCatalogItem } from "../fonts.js";
 import type { LoyaltyCardTextElement } from "../schema.js";
@@ -264,7 +265,69 @@ export function applyTextVariant(groups: UploadedFontGroup[], element: LoyaltyCa
   return { ...next, fontStyle: font.fontStyle || style };
 }
 
-function CatalogFontRow({ font, active, onSelect }: { font: LoyaltyCardFontCatalogItem; active: boolean; onSelect: (font: LoyaltyCardFontCatalogItem) => void }) {
+/* ---------- Picking, previewing and recently used fonts ---------- */
+
+export type FontPickTarget = { kind: "catalog"; font: LoyaltyCardFontCatalogItem } | { kind: "uploaded"; group: UploadedFontGroup };
+
+/**
+ * The text as picking this font leaves it. Hover preview and click both use it, so a preview
+ * resolves a missing weight or style exactly as the pick will. Null when an uploaded font has no file.
+ */
+export function resolveFontPick(element: LoyaltyCardTextElement, target: FontPickTarget, weight: number, style: "normal" | "italic"): LoyaltyCardTextElement | null {
+  if (target.kind === "catalog") return applyCatalogFontToText(element, target.font);
+  const font = chooseUploadedFontVariant(target.group, weight, style);
+  if (!font || !getUploadedFontUrl(font)) return null;
+  return applyUploadedFontToText(element, font, weight);
+}
+
+function fontPickKey(target: FontPickTarget) {
+  return target.kind === "catalog" ? `catalog:${target.font.key}` : `uploaded:${target.group.id}`;
+}
+
+// Recently used fonts live in this browser only, never in the card design.
+const RECENT_FONTS_STORAGE_KEY = "spotlyst.loyaltyCardEditor.recentFonts";
+const RECENT_FONTS_SHOWN = 3;
+// A few spare entries, so the list still has 3 when an uploaded font it named is deleted.
+const RECENT_FONTS_KEPT = 6;
+
+function readRecentFontKeys(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(RECENT_FONTS_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string" && /^(catalog|uploaded):/.test(item)).slice(0, RECENT_FONTS_KEPT) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Called when a font is picked (never on hover): it goes to the top of "Recently used". */
+export function rememberRecentFont(target: FontPickTarget) {
+  const key = fontPickKey(target);
+  try {
+    window.localStorage.setItem(RECENT_FONTS_STORAGE_KEY, JSON.stringify([key, ...readRecentFontKeys().filter((item) => item !== key)].slice(0, RECENT_FONTS_KEPT)));
+  } catch {
+    // No storage (private mode, blocked): the picker works without the list.
+  }
+}
+
+function resolveRecentFonts(keys: string[], groups: UploadedFontGroup[]): FontPickTarget[] {
+  const targets: FontPickTarget[] = [];
+  for (const key of keys) {
+    const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    const font = kind === "catalog" ? loyaltyCardFontCatalog.find((item) => item.key === id) : undefined;
+    const group = kind === "uploaded" ? groups.find((item) => item.id === id) : undefined;
+    // Fonts that no longer exist (a deleted upload) are left out.
+    if (font) targets.push({ kind: "catalog", font });
+    else if (group) targets.push({ kind: "uploaded", group });
+    if (targets.length === RECENT_FONTS_SHOWN) break;
+  }
+  return targets;
+}
+
+const FONT_PREVIEW_DELAY_MS = 100;
+
+type FontRowEvents = { onSelect: () => void; onPreview: () => void };
+
+function CatalogFontRow({ font, active, onSelect, onPreview }: { font: LoyaltyCardFontCatalogItem; active: boolean } & FontRowEvents) {
   const ref = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     const element = ref.current;
@@ -282,28 +345,102 @@ function CatalogFontRow({ font, active, onSelect }: { font: LoyaltyCardFontCatal
     return () => observer.disconnect();
   }, [font]);
   return (
-    <button ref={ref} type="button" className={cx("lce-font-row", active && "lce-font-row--active")} aria-pressed={active} onClick={() => onSelect(font)}>
+    <button ref={ref} type="button" className={cx("lce-font-row", active && "lce-font-row--active")} aria-pressed={active} onClick={onSelect} onMouseEnter={onPreview} onFocus={onPreview}>
       <span style={{ fontFamily: `"${font.family}", sans-serif`, fontWeight: getFontPreviewWeight(font) }}>{font.family}</span>
       <small>{font.weights.length > 1 ? `${font.weights.length} weights` : "1 weight"}</small>
     </button>
   );
 }
 
-function UploadedFontRow({ group, active, onSelect }: { group: UploadedFontGroup; active: boolean; onSelect: (group: UploadedFontGroup) => void }) {
+function UploadedFontRow({ group, active, onSelect, onPreview }: { group: UploadedFontGroup; active: boolean } & FontRowEvents) {
   const preview = group.fonts.find((font) => font.fontWeight === 400 && font.fontStyle !== "italic") || group.fonts[0];
   useEffect(() => {
     group.fonts.forEach(loadUploadedFontPreview);
   }, [group.fonts]);
   return (
-    <button type="button" className={cx("lce-font-row", active && "lce-font-row--active")} aria-pressed={active} onClick={() => onSelect(group)}>
+    <button type="button" className={cx("lce-font-row", active && "lce-font-row--active")} aria-pressed={active} onClick={onSelect} onMouseEnter={onPreview} onFocus={onPreview}>
       <span style={{ fontFamily: `"${preview?.fontFamily || group.family}", sans-serif`, fontWeight: preview?.fontWeight || 400 }}>{group.family}</span>
       <small>{uploadedFontGroupSummary(group.fonts)}</small>
     </button>
   );
 }
 
-export function FontPickerPanel({ element, groups, onPickCatalog, onPickUploaded, onClose }: { element: LoyaltyCardTextElement; groups: UploadedFontGroup[]; onPickCatalog: (font: LoyaltyCardFontCatalogItem) => void; onPickUploaded: (group: UploadedFontGroup) => void; onClose: () => void }) {
+/**
+ * The font list. Hovering a font (or reaching it with the arrow keys) asks the editor to show it on the
+ * selected text after a short pause (`onPreview`); leaving the list, going back or Escape asks it to
+ * show the real font again (`onPreview(null)`). Only a click or Enter picks it (`onPick`).
+ */
+export function FontPickerPanel({ element, groups, onPick, onPreview, onClose }: { element: LoyaltyCardTextElement; groups: UploadedFontGroup[]; onPick: (target: FontPickTarget) => void; onPreview: (target: FontPickTarget | null) => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
+  const [recentKeys] = useState(readRecentFontKeys);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
+  const previewTimerRef = useRef<number | null>(null);
+  const previewKeyRef = useRef("");
+
+  const cancelPendingPreview = () => {
+    if (previewTimerRef.current === null) return;
+    window.clearTimeout(previewTimerRef.current);
+    previewTimerRef.current = null;
+  };
+  // A short pause, so sweeping the mouse down the list doesn't load every font on the way.
+  const schedulePreview = (target: FontPickTarget) => {
+    cancelPendingPreview();
+    const key = fontPickKey(target);
+    if (key === previewKeyRef.current) return;
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      previewKeyRef.current = key;
+      onPreviewRef.current(target);
+    }, FONT_PREVIEW_DELAY_MS);
+  };
+  const endPreview = () => {
+    cancelPendingPreview();
+    if (!previewKeyRef.current) return;
+    previewKeyRef.current = "";
+    onPreviewRef.current(null);
+  };
+  const pick = (target: FontPickTarget) => {
+    cancelPendingPreview();
+    previewKeyRef.current = "";
+    onPick(target);
+  };
+  const close = () => {
+    endPreview();
+    onClose();
+  };
+  // Closing the list any other way (another item selected, the panel unmounted) also ends the preview.
+  useEffect(() => () => {
+    if (previewTimerRef.current !== null) window.clearTimeout(previewTimerRef.current);
+    if (previewKeyRef.current) onPreviewRef.current(null);
+  }, []);
+
+  const focusRow = (direction: 1 | -1 | "first") => {
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>(".lce-font-row") || []);
+    if (!rows.length) return;
+    const index = rows.findIndex((row) => row === document.activeElement);
+    const next = direction === "first" ? 0 : index < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, index + direction));
+    rows[next]?.focus();
+    rows[next]?.scrollIntoView({ block: "nearest" });
+  };
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    const inList = listRef.current?.contains(event.target as Node);
+    const fromSearch = (event.target as HTMLElement).tagName === "INPUT";
+    if (event.key === "ArrowDown" && (inList || fromSearch)) {
+      event.preventDefault();
+      focusRow(fromSearch ? "first" : 1);
+    } else if (event.key === "ArrowUp" && inList) {
+      event.preventDefault();
+      focusRow(-1);
+    }
+  };
   const [category, setCategory] = useState<"all" | "uploaded" | (typeof FONT_CATEGORIES)[number]>("all");
   const normalizedQuery = query.trim().toLowerCase();
   const catalogGroups = useMemo(() => {
@@ -314,11 +451,18 @@ export function FontPickerPanel({ element, groups, onPickCatalog, onPickUploaded
   const total = (category === "uploaded" ? 0 : catalogGroups.reduce((sum, group) => sum + group.fonts.length, 0)) + uploadedMatches.length;
   const activeKey = getTextFontKey(element);
   const family = getTextFontFamily(element);
+  const isUploadedActive = (group: UploadedFontGroup) => element.fontSource === "customUrl" && (group.fonts.some((font) => font.id === element.fontKey) || uploadedFontFamilyKey(element.fontFamily) === group.id);
+  const isCatalogActive = (font: LoyaltyCardFontCatalogItem) => element.fontSource !== "customUrl" && font.key === activeKey;
+  // Only on the full list: a search or a kind filter shows just its matches.
+  const recentFonts = !normalizedQuery && category === "all" ? resolveRecentFonts(recentKeys, groups) : [];
+  const renderRow = (target: FontPickTarget, keyPrefix = "") => target.kind === "catalog"
+    ? <CatalogFontRow key={`${keyPrefix}${target.font.key}`} font={target.font} active={isCatalogActive(target.font)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />
+    : <UploadedFontRow key={`${keyPrefix}${target.group.id}`} group={target.group} active={isUploadedActive(target.group)} onSelect={() => pick(target)} onPreview={() => schedulePreview(target)} />;
 
   return (
-    <div className="lce-font-picker">
+    <div className="lce-font-picker" onKeyDown={handleKeyDown}>
       <div className="lce-font-picker__header">
-        <IconButton icon={ArrowLeft01Icon} label="Back to text settings" variant="soft" size="sm" onClick={onClose} />
+        <IconButton icon={ArrowLeft01Icon} label="Back to text settings" variant="soft" size="sm" onClick={close} />
         <div>
           <span className="lce-section__label">Font</span>
           <strong style={{ fontFamily: `"${family}", sans-serif` }}>{family}</strong>
@@ -336,17 +480,30 @@ export function FontPickerPanel({ element, groups, onPickCatalog, onPickUploaded
         ))}
       </div>
       <div className="lce-font-picker__count">{total} font{total === 1 ? "" : "s"}</div>
-      <div className="lce-font-picker__list">
+      <div
+        ref={listRef}
+        className="lce-font-picker__list"
+        onMouseLeave={endPreview}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) endPreview();
+        }}
+      >
+        {recentFonts.length ? (
+          <div className="lce-font-picker__group">
+            <span className="lce-section__label">Recently used</span>
+            {recentFonts.map((target) => renderRow(target, "recent-"))}
+          </div>
+        ) : null}
         {uploadedMatches.length ? (
           <div className="lce-font-picker__group">
             <span className="lce-section__label">Uploaded fonts</span>
-            {uploadedMatches.map((group) => <UploadedFontRow key={group.id} group={group} active={element.fontSource === "customUrl" && (group.fonts.some((font) => font.id === element.fontKey) || uploadedFontFamilyKey(element.fontFamily) === group.id)} onSelect={onPickUploaded} />)}
+            {uploadedMatches.map((group) => renderRow({ kind: "uploaded", group }))}
           </div>
         ) : null}
         {category === "uploaded" ? null : catalogGroups.map((group) => (
           <div key={group.category} className="lce-font-picker__group">
             <span className="lce-section__label">{getLoyaltyCardFontCategoryLabel(group.category)}</span>
-            {group.fonts.map((font) => <CatalogFontRow key={font.key} font={font} active={element.fontSource !== "customUrl" && font.key === activeKey} onSelect={onPickCatalog} />)}
+            {group.fonts.map((font) => renderRow({ kind: "catalog", font }))}
           </div>
         ))}
         {total === 0 ? <p className="lce-empty">No fonts match “{query}”.</p> : null}
