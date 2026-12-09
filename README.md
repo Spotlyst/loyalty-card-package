@@ -182,6 +182,36 @@ All the older props still work. These optional props fill the new top bar and Ca
 - The "…" menu always holds the editor's light/dark switch, which keeps using `localStorage` key `spotlyst.loyaltyCardEditor.theme`.
 - The stamp preview count, the sample venue name and reward under "Preview with sample data", zoom and undo history are editor state only; they are never written to the design.
 
+### Stamp groups (0.5)
+
+A stamp group is an empty and a filled stamp image uploaded and applied together. Each half is still a normal Library asset (`stamp_empty` / `stamp_filled`, with `stampGroup` set), so 0.4 hosts keep working.
+
+```tsx
+<LoyaltyCardEditor
+  // ...
+  stampGroups={groups}                    // turns on the group view in Library › Stamps
+  onUploadStampGroup={({ empty, filled }, { name, access }) => uploadGroup(empty, filled, name, access)}
+  onArchiveStampGroup={archiveGroup}
+  onRestoreStampGroup={restoreGroup}
+  onDeleteStampGroup={deleteGroup}
+  onUpdateStampGroupAccess={(id, access) => saveAccess(id, access)}
+  searchStampGroupVenues={(query) => searchVenues(query)} // [{ id, name, detail? }]
+/>
+```
+
+- **Library › Stamps** shows one tile per group (until the first group exists, the single stamps show as before). With a stamp grid selected, clicking a tile sets the grid's empty and filled image in one undo step (`emptyMode`/`emptyImageUrl`, `filledMode`/`filledImageUrl` and `filledImageUrls`).
+- **"Pick empty and filled separately"** brings back the Empty/Filled target and lists every stamp image on its own: both halves of each group and the single stamps uploaded before groups. "Choose from the Library" in the stamp settings opens this view.
+- **Upload:** with `onUploadStampGroup`, "Use it as" offers Stamp / Icon / Pattern. Stamp asks for both images and one name. Icon and Pattern still go through `onUploadLibraryAsset`.
+- **Who can use it:** with `searchStampGroupVenues`, the upload dialog and each group's "Who can use it…" menu offer Everyone (the default) or Selected venues, with a venue search.
+  - `access` is `{ visibility: "everyone" | "venues", venues: [{ id, name }] }`.
+  - A group with `visibility: "venues"` and a `venues` list shows "Private · N venues".
+  - Venue editors get no `venues` list, so they see no chip.
+- **Private stamps in a preset:** with `showPresetDetails`, a card that uses images from a `visibility: "venues"` group gets a warning, because any venue that picks the preset gets those images.
+  - The top bar shows a "Private stamps" chip next to Save/Publish; clicking it opens Card settings.
+  - Card settings › Preset details names the groups.
+  - The warning never blocks saving or publishing.
+- Archive, restore and delete act on the group (both halves). The single-image menu is hidden on a group's halves.
+
 Permission guidance:
 
 - Admin/superadmin surfaces may pass upload/archive/delete callbacks for global assets and fonts.
